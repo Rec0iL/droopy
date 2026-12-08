@@ -21,7 +21,8 @@ Item {
         [0,2,2,2,2,2,2,2,2,2,0],
         [0,0,2,2,2,2,2,2,2,0,0]
     ]
-    readonly property var palette: ["transparent", Theme.accent, Theme.accent2, Theme.warm, "white"]
+    // named cellColors, not `palette`: that would shadow the built-in Item.palette
+    readonly property var cellColors: ["transparent", Theme.accent, Theme.accent2, Theme.warm, "white"]
 
     width: cellSize * 11
     height: cellSize * 11
@@ -39,7 +40,7 @@ Item {
                 readonly property real order: ((index * 37) % 121) / 121   // pseudo-random assembly order
                 width: icon.cellSize; height: icon.cellSize
                 radius: 1.5
-                color: icon.palette[v]
+                color: icon.cellColors[v]
                 opacity: v === 0 ? 0 : (icon.assembled > order ? 0.95 : 0.12)
                 Behavior on opacity { NumberAnimation { duration: 180 } }
                 scale: 0.88

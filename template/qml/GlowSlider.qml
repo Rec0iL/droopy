@@ -7,6 +7,8 @@ Slider {
     implicitWidth: 200
     implicitHeight: 28
     snapMode: Slider.SnapAlways
+    // step dots; turn off for fine ranges (0-255 would draw 256 dots)
+    property bool ticks: (to - from) / stepSize <= 20
 
     background: Item {
         x: control.leftPadding
@@ -29,13 +31,13 @@ Slider {
             radius: 5
             gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: Theme.pink }
-                GradientStop { position: 1; color: Theme.lavender }
+                GradientStop { position: 0; color: Theme.accent }
+                GradientStop { position: 1; color: Theme.accent2 }
             }
         }
         // step ticks
         Repeater {
-            model: Math.round((control.to - control.from) / control.stepSize) + 1
+            model: control.ticks ? Math.round((control.to - control.from) / control.stepSize) + 1 : 0
             delegate: Rectangle {
                 required property int index
                 width: 4; height: 4; radius: 2
@@ -53,7 +55,7 @@ Slider {
         width: 24; height: 24; radius: 12
         color: "white"
         border.width: 2
-        border.color: Theme.pink
+        border.color: Theme.accent
         scale: control.pressed ? 1.18 : (control.hovered ? 1.08 : 1.0)
         Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack } }
     }

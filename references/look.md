@@ -32,6 +32,9 @@ If `qsb-qt6` is missing: the manifest `look.background` becomes `soft` and `qml/
 is used; express the concept there with Rectangles/Shapes/animations instead of GLSL.
 
 ## Palette (region `droopy:palette` in qml/Theme.qml)
+Never name a QML property `on<Capital>…` (e.g. `onAccent`): QML parses it as a signal handler and
+silently ignores the binding. Use `textOnAccent` and the like.
+
 Pick light and dark values for: windowBg, text, textSoft, dataText, accent, accent2, mint, warm,
 danger, field, glyphGlow, titleOutline, glassLight/glassDark. Match the shader's colours (the glass
 cards tint over it). Check contrast in both screenshots.

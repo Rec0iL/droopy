@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Static look at a script to seed the /droopy interview. Prints JSON.
 
-    analyze.py path/to/script.py          # Python: AST - argparse options, constants, extensions, deps
+    analyze.py path/to/script.py          # Python (.py or python shebang): AST - options, constants, deps
     analyze.py path/to/tool               # anything else: runs `tool --help` and parses the options
 
 Nothing here is authoritative: the interview confirms every row with the user.
@@ -21,6 +21,20 @@ STDLIB_HINT = {"os", "sys", "re", "json", "io", "pathlib", "argparse", "shutil",
                "functools", "logging", "zipfile", "tarfile", "glob", "hashlib", "datetime", "csv",
                "threading", "concurrent", "struct", "base64", "urllib", "http", "string", "random"}
 EXT_RE = re.compile(r"^\.[a-z0-9]{1,5}$", re.I)
+# words that suggest an argument is a file or folder
+PATHISH_RE = re.compile(r"(?<![a-z])(paths?|files?|filenames?|dirs?|director(?:y|ies)|folders?|inputs?|"
+                        r"infiles?|src|sources?|images?|archives?)(?![a-z])", re.I)
+
+
+def pathish(*texts) -> bool:
+    return any(t and PATHISH_RE.search(str(t).replace("_", " ")) for t in texts)
+
+
+def positional_is_path(opt: dict) -> bool:
+    """A positional argument that takes files/folders (droppable input)."""
+    kind = str(opt.get("type", ""))
+    return (opt.get("nargs") in ("+", "*") and not opt.get("choices")) or "Path" in kind \
+        or "FileType" in kind or pathish(*opt.get("flags", []), opt.get("metavar"), opt.get("dest"), opt.get("help"))
 
 
 def lit(node):
@@ -57,7 +71,8 @@ def analyze_python(path: Path) -> dict:
                 opt = {"flags": [lit(a) for a in node.args], }
                 for kw in node.keywords:
                     opt[kw.arg] = lit(kw.value)
-                (info["positionals"] if not str(opt["flags"][0]).startswith("-") else info["options"]).append(opt)
+                is_opt = bool(opt["flags"]) and str(opt["flags"][0]).startswith("-")
+                (info["options"] if is_opt else info["positionals"]).append(opt)
             if fn in ("input",) or "stdin" in fn:
                 info["uses_stdin"] = True
             if fn.endswith((".remove", ".unlink", ".rmtree")) or fn in ("os.remove", "os.unlink", "shutil.rmtree"):
@@ -82,8 +97,17 @@ def analyze_python(path: Path) -> dict:
                 info["constants"][name] = lit(node.value)
     info["extensions"] = sorted(info["extensions"])
     info["imports"] = sorted(info["imports"])
-    info["droppable"] = bool(info["positionals"]) or any(
-        f["args"] and any(k in f["args"][0] for k in ("path", "file", "src", "input")) for f in info["functions"])
+    # Droppable = something takes files/folders: a path-like positional, or a public function whose
+    # first argument is a path. A positional like `color` or a subcommand name is not enough.
+    path_pos = [str(o["flags"][0]) if o["flags"] else o.get("dest", "?")
+                for o in info["positionals"] if positional_is_path(o)]
+    path_fns = [f["name"] for f in info["functions"] if not f["name"].startswith("_")
+                and f["args"] and f["args"][0] != "self" and pathish(f["args"][0])]
+    info["droppable"] = bool(path_pos or path_fns)
+    info["droppable_reason"] = (
+        f"path-like positional(s): {', '.join(path_pos)}" if path_pos
+        else f"public function(s) taking a path: {', '.join(path_fns[:5])}" if path_fns
+        else "no argument or function takes files or folders")
     return info
 
 
@@ -92,7 +116,8 @@ HELP_RE = re.compile(r"^\s*(-\w)?,?\s*(--[\w-]+)(?:[ =]([A-Z_<>\[\]|.]+))?\s{2,}
 
 def analyze_wrapped(path: str) -> dict:
     exe = shutil.which(path) or path
-    info = {"kind": "wrapped", "path": exe, "options": [], "help": "", "droppable": True}
+    info = {"kind": "wrapped", "path": exe, "options": [], "help": "", "droppable": False,
+            "droppable_reason": "no --help output to judge from"}
     for flag in ("--help", "-h"):
         try:
             r = subprocess.run([exe, flag], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
@@ -107,8 +132,27 @@ def analyze_wrapped(path: str) -> dict:
                 if m:
                     info["options"].append({"short": m.group(1), "long": m.group(2),
                                             "value": m.group(3), "help": m.group(4).strip()})
+            # Judge from the usage line(s): FILE / <path> / input... style positionals.
+            usage = " ".join(l for l in text.splitlines()[:6] if l.strip())
+            usage = usage.split(":", 1)[1] if usage.lower().startswith("usage") else usage
+            usage = usage.strip().split(None, 1)[1] if len(usage.split()) > 1 else ""  # drop program name
+            usage = re.sub(r"\[-[^\]]*\]", " ", usage)           # drop [-x ARG] option groups
+            hit = PATHISH_RE.search(usage.replace("_", " "))
+            info["droppable"] = bool(hit)
+            info["droppable_reason"] = (f"usage mentions '{hit.group(0)}'" if hit
+                                        else "usage shows no file or folder arguments")
             break
     return info
+
+
+def is_python_script(p: Path) -> bool:
+    """Extension-less scripts with a python shebang are analysed as Python, not via --help."""
+    try:
+        with p.open("rb") as fh:
+            first = fh.readline(200)
+    except OSError:
+        return False
+    return first.startswith(b"#!") and b"python" in first
 
 
 def main() -> int:
@@ -117,7 +161,7 @@ def main() -> int:
         return 1
     target = sys.argv[1]
     p = Path(target)
-    if p.suffix == ".py" and p.is_file():
+    if p.is_file() and (p.suffix == ".py" or is_python_script(p)):
         info = analyze_python(p)
     else:
         info = analyze_wrapped(target)

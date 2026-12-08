@@ -37,7 +37,8 @@ Skill root: `~/.claude/skills/droopy/`. Tools in `tools/`, template in `template
    on it to see what it prints, following `references/wrapped.md`).
 2. Decide `kind`: `python` (importable, has functions taking paths) or `wrapped` (anything else,
    or Python that only works as a process).
-3. **Droppable check.** Needs file or folder inputs via arguments. If it reads stdin interactively,
+3. **Droppable check.** Needs file or folder inputs via arguments (analyze.py's `droppable` and
+   `droppable_reason` are a first guess - confirm by reading the script). If it reads stdin interactively,
    is a server, or takes no paths: ask whether to adapt the script first (add a path-taking entry
    point) using a radio question, do that adaptation in the original script if agreed, then continue.
    If declined, explain what would need to change and stop.

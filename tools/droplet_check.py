@@ -71,7 +71,9 @@ def main() -> int:
     pkg = json.loads(manifest.read_text())["app_id"]
     files = list(args.files) + list(args.smoke or [])
 
-    env = {**os.environ, "PYTHONPATH": str(app_dir)}
+    # QT_FORCE_STDERR_LOGGING: on systemd desktops Qt sends warnings to journald when stderr is not
+    # a terminal, which would hide every QML error from this check.
+    env = {**os.environ, "PYTHONPATH": str(app_dir), "QT_FORCE_STDERR_LOGGING": "1"}
     with tempfile.TemporaryDirectory() as cfg_home:
         env["XDG_CONFIG_HOME"] = cfg_home  # never touch the user's real settings
         if args.theme != "auto":
@@ -88,7 +90,10 @@ def main() -> int:
     print(r.stdout.rstrip())
     if err.strip():
         print("--- stderr ---\n" + err, file=sys.stderr)
-    qml_errors = [l for l in err.splitlines() if ".qml" in l and ("error" in l.lower() or "TypeError" in l)]
+    # QML only prints file:line diagnostics for real problems (unassignable values, undefined
+    # properties, binding loops...), so every one of them counts, not just lines saying "error".
+    qml_errors = [l for l in err.splitlines()
+                  if ".qml:" in l or "TypeError" in l or "ReferenceError" in l]
     if r.returncode != 0 or qml_errors:
         print(f"droplet_check: FAILED (rc={r.returncode}, qml errors={len(qml_errors)})", file=sys.stderr)
         return 1
